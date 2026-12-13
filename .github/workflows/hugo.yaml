@@ -23,7 +23,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      HUGO_VERSION: 0.121.2
+      HUGO_VERSION: "0.171.1"
+      DART_SASS_VERSION: "1.108.2"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -34,16 +35,33 @@ jobs:
       - name: Setup Hugo
         uses: peaceiris/actions-hugo@v3
         with:
-          hugo-version: 'latest'
+          hugo-version: ${{ env.HUGO_VERSION }}
           extended: true
 
-      - name: Build with Hugo
-        run: hugo --minify
+      - name: Install Dart Sass
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/dart-sass.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/sass/dart-sass/releases/download/$DART_SASS_VERSION/dart-sass-$DART_SASS_VERSION-linux-x64.tar.gz" \
+            --output "$archive"
+          echo "32d2eb5b83cbc180fce9657ff3c57401a9006c59eccfe0bfdde0aa755a66d42f  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/dart-sass" >> "$GITHUB_PATH"
+
+      - name: Build and verify fresh Hugo output
+        id: site
+        run: |
+          set -euo pipefail
+          output="$(mktemp -d "$RUNNER_TEMP/hugo-site.XXXXXXXX")"
+          hugo --environment production --minify --destination "$output"
+          hugo list drafts --environment production | python3 .github/scripts/check-hugo-drafts.py "$output"
+          echo "output=$output" >> "$GITHUB_OUTPUT"
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./public
+          path: ${{ steps.site.outputs.output }}
 
   deploy:
     environment:
